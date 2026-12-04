@@ -55,7 +55,9 @@ func DiscoverFromSettings(settings *settings.NodeSettings) (*Topology, error) {
 		memNUMA[i] = numa.MemSize
 	}
 
-	coresPerCache := max(1, nCores/nCache)
+	// Spread the cores over at most nCache caches, the first caches taking one
+	// more core when they don't divide evenly, so no extra cache ID appears.
+	nCache = min(nCache, max(1, nCores))
 	CPUDetails := CPUDetails{}
 
 	for i, cpus := range parsedCPUs {
@@ -68,7 +70,7 @@ func DiscoverFromSettings(settings *settings.NodeSettings) (*Topology, error) {
 				coreID = cpu - nCores
 			}
 
-			cacheID := coreID / coresPerCache
+			cacheID := min(coreID*nCache/max(1, nCores), nCache-1)
 
 			CPUDetails[cpu] = CPUInfo{
 				NUMANodeID:    i,

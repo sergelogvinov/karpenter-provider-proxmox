@@ -206,3 +206,72 @@ func TestDiscoverFromSettings(t *testing.T) {
 		})
 	}
 }
+
+func TestDiscoverFromSettingsUncoreCaches(t *testing.T) {
+	t.Parallel()
+
+	testCases := []struct {
+		name       string
+		settings   *settings.NodeSettings
+		cacheSizes []int
+	}{
+		{
+			name: "cores that divide evenly keep equal caches",
+			settings: &settings.NodeSettings{
+				NumSockets:      1,
+				NumThreads:      2,
+				NumUncoreCaches: 6,
+				NUMANodes: settings.NUMANodes{
+					0: {CPUs: "0-11,48-59"},
+					1: {CPUs: "12-23,60-71"},
+					2: {CPUs: "24-35,72-83"},
+					3: {CPUs: "36-47,84-95"},
+				},
+			},
+			cacheSizes: []int{16, 16, 16, 16, 16, 16},
+		},
+		{
+			name: "uneven cores spread over the configured caches",
+			settings: &settings.NodeSettings{
+				NumSockets:      1,
+				NumThreads:      1,
+				NumUncoreCaches: 6,
+				NUMANodes: settings.NUMANodes{
+					0: {CPUs: "0-23"},
+					1: {CPUs: "24-47"},
+					2: {CPUs: "48-71"},
+					3: {CPUs: "72-94"},
+				},
+			},
+			cacheSizes: []int{16, 16, 16, 16, 16, 15},
+		},
+		{
+			name: "fewer cores than caches gives one cache per core",
+			settings: &settings.NodeSettings{
+				NumSockets:      1,
+				NumUncoreCaches: 4,
+				NUMANodes: settings.NUMANodes{
+					0: {CPUs: "0-1"},
+				},
+			},
+			cacheSizes: []int{1, 1},
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			topo, err := DiscoverFromSettings(tc.settings)
+			assert.NoError(t, err)
+			assert.Equal(t, len(tc.cacheSizes), topo.NumUncoreCache)
+
+			sizes := make([]int, topo.NumUncoreCache)
+			for id := range sizes {
+				sizes[id] = topo.CPUDetails.CPUsInUncoreCaches(id).Size()
+			}
+
+			assert.Equal(t, tc.cacheSizes, sizes)
+		})
+	}
+}
