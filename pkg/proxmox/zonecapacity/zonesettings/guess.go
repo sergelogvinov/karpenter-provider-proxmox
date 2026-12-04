@@ -125,22 +125,41 @@ func epycRule(cf cpuFacts) (cpuRule, bool) {
 	return rule, true
 }
 
-// layout splits the cores evenly across the NUMA nodes, each node taking its cores'
-// threads from the second half of the CPU list, and the memory evenly too.
+// layout splits the cores evenly across the NUMA nodes, the first nodes taking one
+// more when they don't divide evenly, each node taking its cores' threads from the
+// second half of the CPU list, and the memory evenly too.
+// When logical CPUs aren't a whole multiple of physical cores (for example hybrid
+// P+E CPUs), threads per core is not uniform, so every logical CPU is listed flat
+// with NumThreads set to 1.
 func layout(cf cpuFacts, rule cpuRule) (*settings.NodeSettings, error) {
+	symmetric := cf.CPUs%cf.Cores == 0
+	numThreads := 1
+	if symmetric {
+		numThreads = cf.CPUs / cf.Cores
+	}
+
 	st := &settings.NodeSettings{
 		NumCores:        cf.Cores,
 		NumSockets:      cf.Sockets,
-		NumThreads:      cf.CPUs / cf.Cores,
+		NumThreads:      numThreads,
 		NumUncoreCaches: rule.uncoreCaches,
 	}
 
 	nps := cf.Sockets * rule.numaPerSocket
-	cpuPerNuma := cf.Cores / nps
+	listed := cf.Cores
+	if !symmetric {
+		listed = cf.CPUs
+	}
 
 	st.NUMANodes = make(map[int]settings.NUMAInfo, nps)
+	startCPU := 0
+
 	for i := range nps {
-		startCPU := i * cpuPerNuma
+		cpuPerNuma := listed / nps
+		if i < listed%nps {
+			cpuPerNuma++
+		}
+
 		endCPU := startCPU + cpuPerNuma
 		cpuList := []string{fmt.Sprintf("%d-%d", startCPU, endCPU-1)}
 
@@ -159,6 +178,8 @@ func layout(cf cpuFacts, rule cpuRule) (*settings.NodeSettings, error) {
 			CPUs:    cpus.String(),
 			MemSize: cf.MemoryTotal / uint64(nps),
 		}
+
+		startCPU = endCPU
 	}
 
 	return st, nil

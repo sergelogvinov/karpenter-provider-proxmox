@@ -139,6 +139,39 @@ func TestResolveGuess(t *testing.T) {
 			},
 		},
 		{
+			name:   "a hybrid Intel CPU with asymmetric threads lists all logical CPUs",
+			status: status("16 x 12th Gen Intel(R) Core(TM) i5-12600K (1 Socket)", 1, 10, 16, 128*gib),
+			expected: settings.NodeSettings{
+				NumCores: 10, NumSockets: 1, NumThreads: 1, NumUncoreCaches: 1, ReservedMemory: gib,
+				NUMANodes: settings.NUMANodes{
+					0: {CPUs: "0-15", MemSize: 128 * gib},
+				},
+			},
+		},
+		{
+			name:   "a larger hybrid Intel CPU lists all logical CPUs",
+			status: status("32 x Intel(R) Core(TM) i9-14900K (1 Socket)", 1, 24, 32, 64*gib),
+			expected: settings.NodeSettings{
+				NumCores: 24, NumSockets: 1, NumThreads: 1, NumUncoreCaches: 1, ReservedMemory: gib,
+				NUMANodes: settings.NUMANodes{
+					0: {CPUs: "0-31", MemSize: 64 * gib},
+				},
+			},
+		},
+		{
+			name:   "asymmetric logical CPUs across NUMA nodes spread the remainder over the first nodes",
+			status: status("95 x AMD EPYC 7642 48-Core Processor (1 Socket)", 1, 48, 95, 256*gib),
+			expected: settings.NodeSettings{
+				NumCores: 48, NumSockets: 1, NumThreads: 1, NumUncoreCaches: 6, ReservedMemory: gib,
+				NUMANodes: settings.NUMANodes{
+					0: {CPUs: "0-23", MemSize: 64 * gib},
+					1: {CPUs: "24-47", MemSize: 64 * gib},
+					2: {CPUs: "48-71", MemSize: 64 * gib},
+					3: {CPUs: "72-94", MemSize: 64 * gib},
+				},
+			},
+		},
+		{
 			name:     "an unknown CPU vendor gives no guess",
 			status:   status("8 x ARM Neoverse-N1 (1 Socket)", 1, 8, 8, 16*gib),
 			expected: settings.NodeSettings{ReservedMemory: gib},
