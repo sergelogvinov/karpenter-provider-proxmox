@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.17.1](https://github.com/sergelogvinov/karpenter-provider-proxmox/compare/v0.17.0...v0.17.1) (2026-12-08)
+
+
+### Bug Fixes
+
+* accept string maps in the hasKey template function ([7f5b409](https://github.com/sergelogvinov/karpenter-provider-proxmox/commit/7f5b4093eaf1ff500cb73612435273ace2d05f08))
+* add list and dict template functions ([348b82c](https://github.com/sergelogvinov/karpenter-provider-proxmox/commit/348b82cc7328af0135aeedad4d0f56b6ce2ffcb3))
+* **chart:** update crd ([e6dde12](https://github.com/sergelogvinov/karpenter-provider-proxmox/commit/e6dde12ecccbaf95d397097adaca727c93fced25))
+* generate reserved NUMA templates by default ([cc946bf](https://github.com/sergelogvinov/karpenter-provider-proxmox/commit/cc946bf8327cab1c127fb1f6566edd92bbacfb23))
+* list all logical CPUs on hybrid/asymmetric topologies ([6a1d3be](https://github.com/sergelogvinov/karpenter-provider-proxmox/commit/6a1d3be82c34e6abdad02e155544b8f01f368f4f)), closes [#354](https://github.com/sergelogvinov/karpenter-provider-proxmox/issues/354)
+* split getValue pairs on the first equal sign ([e6bd9e0](https://github.com/sergelogvinov/karpenter-provider-proxmox/commit/e6bd9e0677ed4a1d74b537ef722864bd2cfb025b))
+
 ## [0.17.0](https://github.com/sergelogvinov/karpenter-provider-proxmox/compare/v0.16.0...v0.17.0) (2026-11-11)
 
 
