@@ -41,6 +41,8 @@ var genericMap = map[string]any{
 	"toPrettyJson": toPrettyJson,
 	"toYaml":       toYaml,
 	"toYamlPretty": toYamlPretty,
+	"list":         list,
+	"dict":         dict,
 
 	// String functions:
 	"indent":     indent,
@@ -191,6 +193,28 @@ func toYamlPretty(v any) string {
 	return strings.TrimSuffix(output.String(), "\n")
 }
 
+func list(v ...string) []string {
+	return v
+}
+
+// dict builds a map from a list of key/value pairs.
+// A trailing key without a value maps to an empty string.
+func dict(v ...any) map[string]any {
+	m := make(map[string]any, (len(v)+1)/2)
+	for i := 0; i < len(v); i += 2 {
+		key := strval(v[i])
+		if i+1 >= len(v) {
+			m[key] = ""
+
+			continue
+		}
+
+		m[key] = v[i+1]
+	}
+
+	return m
+}
+
 // hasKey returns true if the given map has the given key.
 // It accepts any map with string keys, such as .Values (map[string]string).
 func hasKey(v any, key string) bool {
@@ -266,12 +290,19 @@ func regexFind(regex string, s string) (string, error) {
 }
 
 // get returns the value for the given key in the given map, or an empty string if the key does not exist.
-func get(m map[string]string, key string) string {
-	if val, ok := m[key]; ok {
-		return val
+// It accepts any map with string keys, such as .Values (map[string]string) or the result of dict.
+func get(v any, key string) any {
+	g := reflect.ValueOf(v)
+	if !g.IsValid() || g.Kind() != reflect.Map || g.Type().Key().Kind() != reflect.String {
+		return ""
 	}
 
-	return ""
+	val := g.MapIndex(reflect.ValueOf(key).Convert(g.Type().Key()))
+	if !val.IsValid() {
+		return ""
+	}
+
+	return val.Interface()
 }
 
 // getValue returns the value for the given key in a semicolon-separated key=value string.

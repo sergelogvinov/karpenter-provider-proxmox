@@ -73,6 +73,26 @@ func TestFuncs(t *testing.T) {
 			tpl:    `ipv4: {{ cidrhost "192.168.1.5/24" 15 }}`,
 			expect: `ipv4: 192.168.1.15`,
 		},
+		{
+			name:   "trimPrefix",
+			tpl:    `{{ trimPrefix "he" "hello" }}`,
+			expect: `llo`,
+		},
+		{
+			name:   "replace",
+			tpl:    `{{ replace "l" "L" "hello" }}`,
+			expect: `heLLo`,
+		},
+		{
+			name:   "hastag",
+			tpl:    `{{ hasTag (list "tag1" "tag2") "tag2" }}`,
+			expect: `true`,
+		},
+		{
+			name:   "dict",
+			tpl:    `{{ get (dict "a" 1 "b" 2) "a" }}`,
+			expect: `1`,
+		},
 	}
 
 	for _, tt := range tests {
