@@ -167,6 +167,25 @@ kubectl get ProxmoxNodeClass -owide
 and use the same spelling in `nodeSelector`, `nodeAffinity`, `topologySpreadConstraints` and NodePool requirements.
 The `topology.kubernetes.io/zone` label on nodes created by Karpenter always has the Proxmox spelling.
 
+## Node repair
+
+With the `NodeRepair` feature gate on, Karpenter repairs a node whose `Ready` condition is `False` or `Unknown`:
+
+| Not Ready for | Action |
+|---|---|
+| 5 minutes | the node is drained, and its VM stopped and started again in place |
+| 15 minutes, with no reboot in progress | the node is replaced |
+
+A reboot in progress is not interrupted. Karpenter waits up to 20 minutes after the reboot for the node to come back `Ready`.
+If it doesn't, the times above count again from the end of that reboot.
+Karpenter replaces a node instead of rebooting it once it has rebooted it twice in 24 hours.
+
+The drain before a reboot takes at most 10 minutes, or the NodeClaim's `terminationGracePeriod` if shorter.
+Past it, the remaining pods are deleted, even against a PodDisruptionBudget or the `karpenter.sh/do-not-disrupt` annotation.
+A node that is `Unknown` is not drained: its kubelet stopped reporting, so it can't evict pods.
+
+The reboot shows on the NodeClaim as the `Rebooting` condition, and in the controller logs as `Reboot issued`.
+
 # References
 
 * [Kubernetes distribution examples](/examples/README.md)

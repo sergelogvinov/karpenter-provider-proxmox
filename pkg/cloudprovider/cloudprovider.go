@@ -48,6 +48,14 @@ import (
 const (
 	CloudProviderName     = "proxmox"
 	ProxmoxProviderPrefix = "proxmox://"
+
+	// rebootToleration is how long a node stays not Ready before it is rebooted.
+	rebootToleration = 5 * time.Minute
+	// replaceToleration is how long a node stays not Ready before it is replaced.
+	replaceToleration = 15 * time.Minute
+	// rebootDrainTimeout bounds the drain before a reboot. Past it, pods are deleted
+	// even against a PodDisruptionBudget or the do-not-disrupt annotation.
+	rebootDrainTimeout = 10 * time.Minute
 )
 
 type CloudProvider struct {
@@ -311,29 +319,90 @@ func (c CloudProvider) GetDriftStatus(ctx context.Context, nodeClaim *karpv1.Nod
 }
 
 // RepairPolicies is for CloudProviders to define a set Unhealthy condition for Karpenter
-// to monitor on the node. Karpenter requires exactly one default fallback policy
-// (empty ReasonRegex), so the Unknown status is matched by an explicit catch-all regex.
+// to monitor on the node.
+//
+// A node not Ready is rebooted in place first, and replaced if it is still not Ready
+// later: once a replacement policy is eligible it wins over a reboot, and Karpenter
+// replaces a node it has already rebooted twice in a day.
+//
+// Karpenter requires exactly one default fallback policy (empty ReasonRegex), but uses it
+// only for a condition no reason-specific policy matches. Every policy here matches any
+// reason, so the replacements are spelled out with a catch-all regex and the fallback
+// only satisfies that requirement.
 func (c CloudProvider) RepairPolicies() []cloudprovider.RepairPolicy {
 	return []cloudprovider.RepairPolicy{
 		{
+			// A rebooting node can't be replaced, so bound the drain: one pod that can't be
+			// evicted must not hold the node in its reboot for good.
+			ConditionType:          corev1.NodeReady,
+			ConditionStatus:        corev1.ConditionFalse,
+			ReasonRegex:            ".*",
+			TolerationDuration:     rebootToleration,
+			TerminationGracePeriod: new(rebootDrainTimeout),
+			Action:                 cloudprovider.RebootNode,
+		},
+		{
 			ConditionType:      corev1.NodeReady,
 			ConditionStatus:    corev1.ConditionFalse,
-			TolerationDuration: 15 * time.Minute,
+			ReasonRegex:        ".*",
+			TolerationDuration: replaceToleration,
 			Action:             cloudprovider.ReplaceNode,
+		},
+		{
+			// The kubelet stopped reporting, so it can't evict pods: skip the drain.
+			ConditionType:          corev1.NodeReady,
+			ConditionStatus:        corev1.ConditionUnknown,
+			ReasonRegex:            ".*",
+			TolerationDuration:     rebootToleration,
+			TerminationGracePeriod: lo.ToPtr(time.Duration(0)),
+			Action:                 cloudprovider.RebootNode,
 		},
 		{
 			ConditionType:      corev1.NodeReady,
 			ConditionStatus:    corev1.ConditionUnknown,
 			ReasonRegex:        ".*",
-			TolerationDuration: 15 * time.Minute,
+			TolerationDuration: replaceToleration,
+			Action:             cloudprovider.ReplaceNode,
+		},
+		{
+			ConditionType:      corev1.NodeReady,
+			ConditionStatus:    corev1.ConditionFalse,
+			TolerationDuration: replaceToleration,
 			Action:             cloudprovider.ReplaceNode,
 		},
 	}
 }
 
 // Reboot restarts the instance backing the NodeClaim in place without terminating it.
-func (c CloudProvider) Reboot(_ context.Context, _ *karpv1.NodeClaim, _ string, _ karpv1.DisruptionReason) error {
-	return cloudprovider.NewNodeRebootNotImplementedError()
+// Drift gets a graceful reboot, which applies pending VM config. Anything else, such as
+// node repair, gets a hard one: the guest may be too unhealthy to shut itself down.
+// Proxmox has no idempotency key, so a repeated call for the same reboot is made safe by
+// the VM's uptime against when the reboot was requested, not by operationID.
+func (c CloudProvider) Reboot(ctx context.Context, nodeClaim *karpv1.NodeClaim, operationID string, reason karpv1.DisruptionReason) error {
+	log := c.log.WithName("Reboot()").WithValues("nodeClaim", nodeClaim.Name, "providerID", nodeClaim.Status.ProviderID,
+		"operationID", operationID, "reason", reason)
+
+	if !strings.HasPrefix(nodeClaim.Status.ProviderID, ProxmoxProviderPrefix) {
+		return cloudprovider.NewNodeRebootFailedError(fmt.Errorf("providerID %q does not have the correct prefix", nodeClaim.Status.ProviderID))
+	}
+
+	hard := reason != karpv1.DisruptionReasonDrifted
+
+	if err := c.instanceProvider.Reboot(ctx, nodeClaim, rebootRequestedAt(nodeClaim), hard); err != nil {
+		if cloudprovider.IsNodeClaimNotFoundError(err) {
+			return err
+		}
+
+		if isPermanentProxmoxError(err) {
+			return cloudprovider.NewNodeRebootFailedError(err)
+		}
+
+		return fmt.Errorf("rebooting instance, %w", err)
+	}
+
+	log.Info("Reboot issued", "hard", hard)
+
+	return nil
 }
 
 // Name returns the CloudProvider implementation name.

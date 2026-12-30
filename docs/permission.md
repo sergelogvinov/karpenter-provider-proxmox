@@ -78,7 +78,9 @@ when a call fails with a permission error, the Proxmox task log names the missin
 | `PUT /nodes/{node}/qemu/{vmid}/firewall/options`, `POST`/`DELETE .../firewall/rules` | security groups | `VM.Config.Network` on the VM |
 | `PUT /pools/{pool}` | moving a node between resource pools | `Pool.Allocate` on `/pool/{pool}`, `VM.Allocate` on the VM _(uncertain)_ |
 | `POST /nodes/{node}/qemu/{vmid}/status/start` | starting the node | `VM.PowerMgmt` |
-| `POST /nodes/{node}/qemu/{vmid}/status/stop` | stopping a node before deleting it | `VM.PowerMgmt` |
+| `POST /nodes/{node}/qemu/{vmid}/status/stop` | stopping a node before deleting it, or to reboot it (node repair) | `VM.PowerMgmt` |
+| `POST /nodes/{node}/qemu/{vmid}/status/reboot` | rebooting a node in place (in-place drift) | `VM.PowerMgmt` |
+| `GET /nodes/{node}/qemu/{vmid}/status/current` | checking whether a node already rebooted | `VM.Audit` |
 | `DELETE /nodes/{node}/qemu/{vmid}` | deleting a node, or a failed launch | `VM.Allocate` on `/vms/{vmid}` |
 
 ### Managed VM templates (`ProxmoxTemplate`)

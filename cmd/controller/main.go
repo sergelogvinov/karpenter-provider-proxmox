@@ -28,6 +28,7 @@ import (
 
 	"sigs.k8s.io/karpenter/pkg/cloudprovider/metrics"
 	corecontrollers "sigs.k8s.io/karpenter/pkg/controllers"
+	"sigs.k8s.io/karpenter/pkg/controllers/node/health"
 	"sigs.k8s.io/karpenter/pkg/controllers/state"
 	coreoperator "sigs.k8s.io/karpenter/pkg/operator"
 	coreoptions "sigs.k8s.io/karpenter/pkg/operator/options"
@@ -54,7 +55,15 @@ func main() {
 		op.CloudCapacityProvider)
 
 	cloudProvider := metrics.Decorate(proxmoxCloudProvider)
-	clusterState := state.NewCluster(op.Clock, op.GetClient(), cloudProvider)
+
+	// Nil, and so ignored, unless the NodeRepair feature gate is on.
+	repairPolicyMatcher, err := health.NewRepairPolicyMatcher(ctx, cloudProvider)
+	if err != nil {
+		log.Error(err, "Invalid repair policies")
+		os.Exit(1)
+	}
+
+	clusterState := state.NewCluster(op.Clock, op.GetClient(), cloudProvider, state.WithRepairPolicyMatcher(repairPolicyMatcher))
 
 	op.
 		WithControllers(ctx, corecontrollers.NewControllers(

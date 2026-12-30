@@ -20,6 +20,7 @@ import (
 	"fmt"
 	"maps"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -54,6 +55,9 @@ var day2Operations = []day2{
 	}},
 	{name: "Delete", call: func(f *launchFixture, nc *karpv1.NodeClaim) error {
 		return f.provider.Delete(f.ctx, nc)
+	}},
+	{name: "Reboot", call: func(f *launchFixture, nc *karpv1.NodeClaim) error {
+		return f.provider.Reboot(f.ctx, nc, time.Now(), false)
 	}},
 }
 

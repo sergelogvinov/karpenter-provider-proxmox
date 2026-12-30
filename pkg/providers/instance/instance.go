@@ -23,6 +23,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/samber/lo"
 
@@ -60,6 +61,8 @@ type Provider interface {
 	UpdatePoolMembership(ctx context.Context, nodeClaim *karpv1.NodeClaim, nodeClass *v1alpha1.ProxmoxNodeClass) error
 
 	DetachCloudInit(ctx context.Context, nodeClaim *karpv1.NodeClaim) error
+
+	Reboot(ctx context.Context, nodeClaim *karpv1.NodeClaim, requestedAt time.Time, hard bool) error
 }
 
 type DefaultProvider struct {
