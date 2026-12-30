@@ -122,6 +122,13 @@ func (info *InstanceTemplateInfo) Placement() v1alpha1.TemplatePlacement {
 	return v1alpha1.TemplatePlacement{Region: info.Region, Zone: info.Zone, TemplateID: info.TemplateID}
 }
 
+// LaunchesInto reports whether one of placements launches VMs into zone from
+// this VM template. A VM template on shared storage has template placements
+// in other zones than its own, the zones that VMs clone onto from it.
+func (info *InstanceTemplateInfo) LaunchesInto(placements []v1alpha1.TemplatePlacement, zone string) bool {
+	return slices.Contains(placements, v1alpha1.TemplatePlacement{Region: info.Region, Zone: zone, TemplateID: info.TemplateID})
+}
+
 // isTemplateOf reports whether Karpenter created the template for
 // templateClass: it has templateClass's name, carries a template hash and
 // keeps its disks on one storage.

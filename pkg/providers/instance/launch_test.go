@@ -103,6 +103,9 @@ type launchSetup struct {
 	staleTemplate bool
 	// reserved gives the instance type a reserved offering in each zone, next to the on-demand one.
 	reserved bool
+	// sharedTemplate seeds one VM template, in the first zone, with its disks on storage "shared" that every
+	// zone reaches; the node class has a template placement of it in every zone.
+	sharedTemplate bool
 }
 
 // numaZoneSettings is the node settings file of launchSetup.numa: two NUMA nodes of 4 CPUs and 8GiB.
@@ -157,18 +160,42 @@ func newLaunchFixture(t *testing.T, setup launchSetup) *launchFixture {
 
 	for i, zone := range setup.zones {
 		templateID := zoneTemplateID(i)
-		disk := fmt.Sprintf("local-lvm:base-%d-disk-0", templateID)
-		cloudInitDrive := fmt.Sprintf("local-lvm:vm-%d-cloudinit", templateID)
+		templateStorage := "local-lvm"
+
+		if setup.sharedTemplate {
+			templateID, templateStorage = zoneTemplateID(0), "shared"
+		}
+
+		disk := fmt.Sprintf("%s:base-%d-disk-0", templateStorage, templateID)
+		cloudInitDrive := fmt.Sprintf("%s:vm-%d-cloudinit", templateStorage, templateID)
 
 		node := cl.Node(zone).SetCPUModel("Intel(R) Xeon(R) CPU E5-2690 v4")
-		node.AddStorage("local-lvm", "lvmthin",
-			fakeapi.WithContentTypes("images"),
-			fakeapi.WithCapacity(100<<30, 0, 100<<30),
-			fakeapi.WithVolume(storage.Volume{VolID: disk, VMID: templateID}),
-			fakeapi.WithVolume(storage.Volume{VolID: cloudInitDrive, VMID: templateID}))
+
+		if setup.sharedTemplate {
+			sharedOptions := []fakeapi.StorageOption{
+				fakeapi.WithShared(), fakeapi.WithContentTypes("images"), fakeapi.WithCapacity(100<<30, 0, 100<<30),
+			}
+			if i == 0 {
+				sharedOptions = append(sharedOptions,
+					fakeapi.WithVolume(storage.Volume{VolID: disk, VMID: templateID}),
+					fakeapi.WithVolume(storage.Volume{VolID: cloudInitDrive, VMID: templateID}))
+			}
+
+			node.AddStorage("shared", "rbd", sharedOptions...)
+		} else {
+			node.AddStorage("local-lvm", "lvmthin",
+				fakeapi.WithContentTypes("images"),
+				fakeapi.WithCapacity(100<<30, 0, 100<<30),
+				fakeapi.WithVolume(storage.Volume{VolID: disk, VMID: templateID}),
+				fakeapi.WithVolume(storage.Volume{VolID: cloudInitDrive, VMID: templateID}))
+		}
 
 		if !slices.Contains(setup.noISOStorage, zone) {
 			node.AddStorage("local", "dir", fakeapi.WithContentTypes("iso"), fakeapi.WithCapacity(100<<30, 0, 100<<30))
+		}
+
+		if setup.sharedTemplate && i > 0 {
+			continue
 		}
 
 		template := true
@@ -205,7 +232,7 @@ func startLaunchFixture(t *testing.T, setup launchSetup, cl *fakeapi.Cluster) *l
 
 	placements := []string{}
 	for i, zone := range setup.zones {
-		placements = append(placements, fmt.Sprintf("%s/%s/%d", testRegion, zone, zoneTemplateID(i)))
+		placements = append(placements, fmt.Sprintf("%s/%s/%d", testRegion, zone, zoneTemplateID(lo.Ternary(setup.sharedTemplate, 0, i))))
 	}
 
 	pool, err := pxpool.NewProxmoxPool([]*pxpool.ClusterConfig{{Region: testRegion}})
@@ -568,6 +595,28 @@ func TestCreateReservedInItsZone(t *testing.T) {
 
 	assert.Equal(t, "pve2", node.Labels[corev1.LabelTopologyZone])
 	assert.Equal(t, v1alpha1.ReservationID(testRegion, "pve2", f.instanceType.Name), node.Labels[v1alpha1.LabelReservationID])
+}
+
+// TestCreateFromSharedTemplateInAnotherZone checks that a launch in a zone without the VM template, which keeps its
+// disks on shared storage in another zone, clones the VM from there onto the launch zone (#355).
+func TestCreateFromSharedTemplateInAnotherZone(t *testing.T) {
+	f := newLaunchFixture(t, launchSetup{zones: []string{"pve1", "pve2"}, sharedTemplate: true})
+
+	nodeClaim := f.nodeClaim("node-1")
+	nodeClaim.Spec.Requirements = []karpv1.NodeSelectorRequirementWithMinValues{
+		{Key: corev1.LabelTopologyZone, Operator: corev1.NodeSelectorOpIn, Values: []string{"pve2"}},
+	}
+
+	node, err := f.provider.Create(f.ctx, nodeClaim, f.nodeClass, []*cloudprovider.InstanceType{f.instanceType})
+	require.NoError(t, err)
+
+	assert.Equal(t, "pve2", node.Labels[corev1.LabelTopologyZone])
+	assert.Equal(t, map[string][]int{"pve2": {firstVMID}}, f.guests())
+	assert.Equal(t, fmt.Sprintf("shared:vm-%d-disk-0", firstVMID), f.vmConfig(node).SCSI[0].File)
+
+	status, err := f.client.Nodes("pve2").Qemu().Status(f.ctx, firstVMID)
+	require.NoError(t, err)
+	assert.Equal(t, qemu.VMStatusRunning, status.Status)
 }
 
 // TestCreateOnDemandBesideReserved checks that a NodeClaim allowing only on-demand capacity gets an on-demand node

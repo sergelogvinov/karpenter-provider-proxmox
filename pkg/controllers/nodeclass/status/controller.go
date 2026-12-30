@@ -25,6 +25,7 @@ import (
 
 	"github.com/sergelogvinov/karpenter-provider-proxmox/pkg/apis/v1alpha1"
 	"github.com/sergelogvinov/karpenter-provider-proxmox/pkg/providers/cloudcapacity"
+	"github.com/sergelogvinov/karpenter-provider-proxmox/pkg/providers/instancetemplate"
 
 	"k8s.io/apimachinery/pkg/api/equality"
 	"k8s.io/apimachinery/pkg/api/errors"
@@ -51,12 +52,14 @@ type Controller struct {
 }
 
 // NewController constructs a controller instance
-func NewController(kubeClient client.Client, cloudCapacityProvider cloudcapacity.Provider) *Controller {
+func NewController(kubeClient client.Client, cloudCapacityProvider cloudcapacity.Provider, instanceTemplateProvider instancetemplate.Provider) *Controller {
 	return &Controller{
-		kubeClient:               kubeClient,
-		instanceTemplateProvider: &InstanceTemplate{kubeClient: kubeClient, cloudCapacityProvider: cloudCapacityProvider},
-		metadataOptions:          &MetadataOptions{kubeClient: kubeClient},
-		templateCompatible:       &TemplateCompatible{kubeClient: kubeClient, cloudCapacityProvider: cloudCapacityProvider},
+		kubeClient: kubeClient,
+		instanceTemplateProvider: &InstanceTemplate{
+			kubeClient: kubeClient, cloudCapacityProvider: cloudCapacityProvider, instanceTemplateProvider: instanceTemplateProvider,
+		},
+		metadataOptions:    &MetadataOptions{kubeClient: kubeClient},
+		templateCompatible: &TemplateCompatible{kubeClient: kubeClient, cloudCapacityProvider: cloudCapacityProvider},
 	}
 }
 

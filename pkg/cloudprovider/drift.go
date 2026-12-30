@@ -19,8 +19,6 @@ package proxmox
 import (
 	"context"
 
-	"github.com/samber/lo"
-
 	"github.com/sergelogvinov/karpenter-provider-proxmox/pkg/apis/v1alpha1"
 	"github.com/sergelogvinov/karpenter-provider-proxmox/pkg/providers/instance/provider"
 	"github.com/sergelogvinov/karpenter-provider-proxmox/pkg/providers/instancetemplate"
@@ -90,7 +88,7 @@ func (c *CloudProvider) isTemplateDrifted(ctx context.Context, nodeClaim *karpv1
 	placements := nodeClass.TemplatePlacements(region)
 
 	templates := c.instanceTemplateProvider.ListWithFilter(ctx, func(c *instancetemplate.InstanceTemplateInfo) bool {
-		return c.Zone == zone && lo.Contains(placements, c.Placement())
+		return c.LaunchesInto(placements, zone)
 	})
 
 	if len(templates) == 0 {

@@ -19,6 +19,7 @@ package status
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strconv"
 	"time"
 
@@ -27,6 +28,7 @@ import (
 
 	"github.com/sergelogvinov/karpenter-provider-proxmox/pkg/apis/v1alpha1"
 	"github.com/sergelogvinov/karpenter-provider-proxmox/pkg/providers/cloudcapacity"
+	"github.com/sergelogvinov/karpenter-provider-proxmox/pkg/providers/instancetemplate"
 
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/errors"
@@ -41,8 +43,9 @@ const (
 )
 
 type InstanceTemplate struct {
-	kubeClient            client.Client
-	cloudCapacityProvider cloudcapacity.Provider
+	kubeClient               client.Client
+	cloudCapacityProvider    cloudcapacity.Provider
+	instanceTemplateProvider instancetemplate.Provider
 }
 
 func (i *InstanceTemplate) Reconcile(ctx context.Context, nodeClass *v1alpha1.ProxmoxNodeClass) (reconcile.Result, error) {
@@ -71,11 +74,21 @@ func (i *InstanceTemplate) Reconcile(ctx context.Context, nodeClass *v1alpha1.Pr
 			continue
 		}
 
+		reach := i.sharedReach(ctx, region, placements)
+
 		for _, z := range storage.Zones {
 			if placement, ok := lo.Find(placements, func(p v1alpha1.TemplatePlacement) bool {
 				return p.Region == region && p.Zone == z
 			}); ok {
 				availablePlacements = append(availablePlacements, placement)
+
+				continue
+			}
+
+			if placement, ok := lo.Find(placements, func(p v1alpha1.TemplatePlacement) bool {
+				return p.Region == region && slices.Contains(reach[p], z)
+			}); ok {
+				availablePlacements = append(availablePlacements, v1alpha1.TemplatePlacement{Region: region, Zone: z, TemplateID: placement.TemplateID})
 			}
 		}
 	}
@@ -100,6 +113,35 @@ func (i *InstanceTemplate) Reconcile(ctx context.Context, nodeClass *v1alpha1.Pr
 	nodeClass.StatusConditions().SetTrue(v1alpha1.ConditionNodeClassTemplateReady)
 
 	return reconcile.Result{RequeueAfter: templateScanPeriod}, nil
+}
+
+// sharedReach returns, for each template placement of region whose VM
+// template keeps its disks on one shared storage, the zones that storage
+// reaches: a VM clones from that VM template onto any of them (#355).
+func (i *InstanceTemplate) sharedReach(ctx context.Context, region string, placements []v1alpha1.TemplatePlacement) map[v1alpha1.TemplatePlacement][]string {
+	reach := map[v1alpha1.TemplatePlacement][]string{}
+
+	for _, p := range placements {
+		if p.Region != region {
+			continue
+		}
+
+		infos := i.instanceTemplateProvider.ListWithFilter(ctx, func(info *instancetemplate.InstanceTemplateInfo) bool {
+			return info.Placement() == p
+		})
+		if len(infos) == 0 || infos[0].TemplateStorageID == "" {
+			continue
+		}
+
+		storage := i.cloudCapacityProvider.GetStorage(region, infos[0].TemplateStorageID)
+		if storage == nil || !storage.Shared || !slices.Contains(storage.Zones, p.Zone) {
+			continue
+		}
+
+		reach[p] = storage.Zones
+	}
+
+	return reach
 }
 
 // templateReady returns the template's Ready condition, nil when it has none.

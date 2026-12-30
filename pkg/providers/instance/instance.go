@@ -144,7 +144,7 @@ func (p *DefaultProvider) Create(ctx context.Context, nodeClaim *karpv1.NodeClai
 
 			for _, zone := range lo.Intersect(zones, placementZones) {
 				found := p.instanceTemplateProvider.ListWithFilter(ctx, func(c *instancetemplate.InstanceTemplateInfo) bool {
-					return c.Zone == zone && slices.Contains(placements, c.Placement())
+					return c.LaunchesInto(placements, zone)
 				})
 
 				if len(found) == 0 {

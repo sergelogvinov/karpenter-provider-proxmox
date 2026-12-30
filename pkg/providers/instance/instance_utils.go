@@ -138,6 +138,7 @@ func (p *DefaultProvider) instanceCreate(ctx context.Context,
 		tags:             nodeClass.Spec.Tags,
 		instanceTypeName: instanceType.Name,
 		vmName:           nodeClaim.Name,
+		templateZone:     instanceTemplate.Zone,
 		root:             p.privileges.Root(region),
 		zonePool:         p.cloudCapacityProvider.ZonePool(region, zone),
 	}); err != nil {
@@ -276,6 +277,9 @@ type cloneVMParams struct {
 	tags             []string
 	instanceTypeName string
 	vmName           string
+	// templateZone is the zone of the VM template, which on shared storage
+	// may be another than the zone the VM is cloned onto; empty means that zone.
+	templateZone string
 	// root is whether the region's credentials are root@pam, which alone may set affinity and hugepages.
 	root bool
 	// zonePool is the zone's hugepage pool, as cloudcapacity.Provider.ZonePool reports it; zero when not known.
@@ -290,7 +294,14 @@ type cloneVMParams struct {
 func cloneAndConfigureVM(ctx context.Context, px *proxmoxrest.Client, zone string, vmTemplateID uint64, newID int, params cloneVMParams) error {
 	full := true
 
-	cloneTask, err := px.Nodes(zone).Qemu().Clone(ctx, int(vmTemplateID), &qemu.CloneOptions{
+	// Proxmox clones a VM template on shared storage onto another node only from the node it is on.
+	source, target := zone, ""
+	if params.templateZone != "" && params.templateZone != zone {
+		source, target = params.templateZone, zone
+	}
+
+	cloneTask, err := px.Nodes(source).Qemu().Clone(ctx, int(vmTemplateID), &qemu.CloneOptions{
+		Target:      target,
 		NewID:       newID,
 		Name:        params.vmName,
 		Description: params.description,

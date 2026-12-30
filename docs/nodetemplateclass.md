@@ -6,6 +6,13 @@ The project supports two types of template definitions:
 
 Changing templates can affect Karpenter [drift detection](https://karpenter.sh/docs/concepts/disruption/#drift). You can automatically upgrade the instances by changing the source image URL (for example, using FluxCD).
 
+## Templates on shared storage
+
+A VM template whose disks are all on one shared storage (Ceph, NFS, shared LVM) serves every Proxmox node that storage reaches.
+`ProxmoxTemplate` creates a single VM template there, and a `ProxmoxNodeClass` using it selects every zone that reaches both that storage and its boot storage, so `placementStrategy.zoneBalance` can spread nodes across all of them.
+VMs in other zones are cloned from the node holding the VM template onto their zone, so that node must be online for launches.
+A VM template with any disk on local storage, a cloud-init drive included, serves only its own zone.
+
 ## ProxmoxTemplate resource
 
 ```yaml

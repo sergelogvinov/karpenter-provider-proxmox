@@ -17,6 +17,7 @@ limitations under the License.
 package status_test
 
 import (
+	"context"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -24,6 +25,7 @@ import (
 	"github.com/sergelogvinov/karpenter-provider-proxmox/pkg/apis/v1alpha1"
 	"github.com/sergelogvinov/karpenter-provider-proxmox/pkg/controllers/nodeclass/status"
 	"github.com/sergelogvinov/karpenter-provider-proxmox/pkg/providers/cloudcapacity"
+	"github.com/sergelogvinov/karpenter-provider-proxmox/pkg/providers/instancetemplate"
 	"github.com/sergelogvinov/karpenter-provider-proxmox/pkg/proxmox/launchrule"
 	"github.com/sergelogvinov/karpenter-provider-proxmox/pkg/proxmox/templatecheck"
 	"github.com/sergelogvinov/karpenter-provider-proxmox/pkg/proxmox/zonecapacity"
@@ -71,6 +73,15 @@ func (f *fakeCapacity) ZonePool(r, zone string) zonecapacity.Pool {
 	return zonecapacity.Pool{NUMANodes: 1}
 }
 
+// noInstanceTemplates lists no VM templates, so no template placement reaches past its zone.
+type noInstanceTemplates struct {
+	instancetemplate.Provider
+}
+
+func (noInstanceTemplates) ListWithFilter(context.Context, ...func(*instancetemplate.InstanceTemplateInfo) bool) []instancetemplate.InstanceTemplateInfo {
+	return nil
+}
+
 // newKubeClient is a cluster with a NodeClass whose ProxmoxUnmanagedTemplate has VM templates on both zones
 // sharing vmTemplate.
 func newKubeClient(t *testing.T, vmTemplate *v1alpha1.VMTemplateInfo) client.Client {
@@ -109,7 +120,7 @@ func reconcile(t *testing.T, kubeClient client.Client, capacity *fakeCapacity) *
 	nodeClass := &v1alpha1.ProxmoxNodeClass{}
 	require.NoError(t, kubeClient.Get(t.Context(), client.ObjectKey{Name: "default"}, nodeClass))
 
-	_, err := status.NewController(kubeClient, capacity).Reconcile(t.Context(), nodeClass)
+	_, err := status.NewController(kubeClient, capacity, noInstanceTemplates{}).Reconcile(t.Context(), nodeClass)
 	require.NoError(t, err)
 
 	require.NoError(t, kubeClient.Get(t.Context(), client.ObjectKey{Name: "default"}, nodeClass))

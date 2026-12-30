@@ -17,29 +17,53 @@ limitations under the License.
 package status
 
 import (
+	"context"
 	"testing"
 
+	"github.com/samber/lo"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/sergelogvinov/karpenter-provider-proxmox/pkg/apis/v1alpha1"
 	"github.com/sergelogvinov/karpenter-provider-proxmox/pkg/providers/cloudcapacity"
+	"github.com/sergelogvinov/karpenter-provider-proxmox/pkg/providers/instancetemplate"
 
+	"k8s.io/apimachinery/pkg/api/resource"
 	"k8s.io/apimachinery/pkg/runtime"
 
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 )
 
-// fakeCloudCapacity serves one storage available in zone-1 of region-1.
+// fakeCloudCapacity serves the storages of region-1 in storages, and any
+// other storage as one available in zone-1.
 type fakeCloudCapacity struct {
 	cloudcapacity.Provider
+
+	storages map[string]*cloudcapacity.NodeStorageCapacityInfo
 }
 
 func (fakeCloudCapacity) Regions() []string { return []string{"region-1"} }
 
-func (fakeCloudCapacity) GetStorage(region string, storage string, _ ...func(*cloudcapacity.NodeStorageCapacityInfo) bool) *cloudcapacity.NodeStorageCapacityInfo {
+func (c fakeCloudCapacity) GetStorage(region string, storage string, _ ...func(*cloudcapacity.NodeStorageCapacityInfo) bool) *cloudcapacity.NodeStorageCapacityInfo {
+	if s, ok := c.storages[storage]; ok {
+		return s
+	}
+
 	return &cloudcapacity.NodeStorageCapacityInfo{Name: storage, Region: region, Zones: []string{"zone-1"}}
+}
+
+// fakeInstanceTemplates lists the VM templates in infos.
+type fakeInstanceTemplates struct {
+	instancetemplate.Provider
+
+	infos []instancetemplate.InstanceTemplateInfo
+}
+
+func (p fakeInstanceTemplates) ListWithFilter(_ context.Context, filters ...func(*instancetemplate.InstanceTemplateInfo) bool) []instancetemplate.InstanceTemplateInfo {
+	return lo.Filter(p.infos, func(info instancetemplate.InstanceTemplateInfo, _ int) bool {
+		return lo.EveryBy(filters, func(f func(*instancetemplate.InstanceTemplateInfo) bool) bool { return f(&info) })
+	})
 }
 
 func newNodeClass() *v1alpha1.ProxmoxNodeClass {
@@ -68,7 +92,15 @@ func newKubeClient(t *testing.T, objs ...client.Object) client.Client {
 func reconcileInstanceTemplate(t *testing.T, kubeClient client.Client, nodeClass *v1alpha1.ProxmoxNodeClass) {
 	t.Helper()
 
-	_, err := (&InstanceTemplate{kubeClient: kubeClient, cloudCapacityProvider: fakeCloudCapacity{}}).Reconcile(t.Context(), nodeClass)
+	reconcileInstanceTemplateWith(t, kubeClient, nodeClass, fakeCloudCapacity{}, fakeInstanceTemplates{})
+}
+
+func reconcileInstanceTemplateWith(t *testing.T, kubeClient client.Client, nodeClass *v1alpha1.ProxmoxNodeClass,
+	capacity cloudcapacity.Provider, templates instancetemplate.Provider,
+) {
+	t.Helper()
+
+	_, err := (&InstanceTemplate{kubeClient: kubeClient, cloudCapacityProvider: capacity, instanceTemplateProvider: templates}).Reconcile(t.Context(), nodeClass)
 	require.NoError(t, err)
 }
 
@@ -155,4 +187,55 @@ func TestNodeClassReadyOnceTemplateCPUAffinityIsRemoved(t *testing.T) {
 	ready := nodeClass.StatusConditions().Get(v1alpha1.ConditionNodeClassTemplateReady)
 	assert.True(t, ready.IsTrue())
 	assert.Equal(t, []v1alpha1.TemplatePlacement{{Region: "region-1", Zone: "zone-1", TemplateID: 1000}}, nodeClass.TemplatePlacements("region-1"))
+}
+
+// A VM template on shared storage is a template placement for every zone
+// that reaches both its storage and the boot storage: VMs clone from it
+// onto those zones (#355).
+func TestSharedStorageTemplateSelectsEveryZoneItReaches(t *testing.T) {
+	tpl := &v1alpha1.ProxmoxUnmanagedTemplate{Name: "talos"}
+	tpl.SetTemplatePlacements([]v1alpha1.TemplatePlacement{{Region: "region-1", Zone: "zone-2", TemplateID: 1001}})
+	tpl.StatusConditions().SetTrue(v1alpha1.ConditionTemplateReady)
+
+	capacity := fakeCloudCapacity{storages: map[string]*cloudcapacity.NodeStorageCapacityInfo{
+		"shared-lvm": {Name: "shared-lvm", Region: "region-1", Shared: true, Zones: []string{"zone-1", "zone-2", "zone-3", "zone-4"}},
+		"boot":       {Name: "boot", Region: "region-1", Shared: true, Zones: []string{"zone-1", "zone-2", "zone-3"}},
+	}}
+	templates := fakeInstanceTemplates{infos: []instancetemplate.InstanceTemplateInfo{
+		{Name: "talos", Region: "region-1", Zone: "zone-2", TemplateID: 1001, TemplateStorageID: "shared-lvm"},
+	}}
+
+	nodeClass := newNodeClass()
+	nodeClass.Spec.BootDevice.Storage = "boot"
+	reconcileInstanceTemplateWith(t, newKubeClient(t, tpl), nodeClass, capacity, templates)
+
+	assert.True(t, nodeClass.StatusConditions().Get(v1alpha1.ConditionNodeClassTemplateReady).IsTrue())
+	assert.Equal(t, []v1alpha1.TemplatePlacement{
+		{Region: "region-1", Zone: "zone-1", TemplateID: 1001},
+		{Region: "region-1", Zone: "zone-2", TemplateID: 1001},
+		{Region: "region-1", Zone: "zone-3", TemplateID: 1001},
+	}, nodeClass.TemplatePlacements("region-1"))
+	assert.Equal(t, "3", nodeClass.Status.Resources.Name(v1alpha1.ResourceZones, resource.DecimalSI).String())
+}
+
+// A VM template on storage local to its zone stays a template placement of
+// that zone only, even when the boot storage reaches more zones.
+func TestLocalStorageTemplateSelectsOnlyItsZone(t *testing.T) {
+	tpl := &v1alpha1.ProxmoxUnmanagedTemplate{Name: "talos"}
+	tpl.SetTemplatePlacements([]v1alpha1.TemplatePlacement{{Region: "region-1", Zone: "zone-2", TemplateID: 1001}})
+	tpl.StatusConditions().SetTrue(v1alpha1.ConditionTemplateReady)
+
+	capacity := fakeCloudCapacity{storages: map[string]*cloudcapacity.NodeStorageCapacityInfo{
+		"local-lvm": {Name: "local-lvm", Region: "region-1", Zones: []string{"zone-1", "zone-2", "zone-3"}},
+		"boot":      {Name: "boot", Region: "region-1", Shared: true, Zones: []string{"zone-1", "zone-2", "zone-3"}},
+	}}
+	templates := fakeInstanceTemplates{infos: []instancetemplate.InstanceTemplateInfo{
+		{Name: "talos", Region: "region-1", Zone: "zone-2", TemplateID: 1001, TemplateStorageID: "local-lvm"},
+	}}
+
+	nodeClass := newNodeClass()
+	nodeClass.Spec.BootDevice.Storage = "boot"
+	reconcileInstanceTemplateWith(t, newKubeClient(t, tpl), nodeClass, capacity, templates)
+
+	assert.Equal(t, []v1alpha1.TemplatePlacement{{Region: "region-1", Zone: "zone-2", TemplateID: 1001}}, nodeClass.TemplatePlacements("region-1"))
 }
