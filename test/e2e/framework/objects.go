@@ -122,9 +122,22 @@ func NewProxmoxUnmanagedTemplate(opts ProxmoxUnmanagedTemplateOptions) *v1alpha1
 // ProxmoxNodeClass - see docs/deploy/nodepool.yaml.
 const nodeClassKind = "ProxmoxNodeClass"
 
-// unmanagedTemplateKind is the Kind a ProxmoxNodeClass's instanceTemplateRef
-// uses to point at a ProxmoxUnmanagedTemplate - see docs/nodeclass.md.
-const unmanagedTemplateKind = "ProxmoxUnmanagedTemplate"
+// unmanagedTemplateKind and managedTemplateKind are the Kinds a
+// ProxmoxNodeClass's instanceTemplateRef uses to point at a
+// ProxmoxUnmanagedTemplate or a ProxmoxTemplate - see docs/nodeclass.md.
+const (
+	unmanagedTemplateKind = "ProxmoxUnmanagedTemplate"
+	managedTemplateKind   = "ProxmoxTemplate"
+)
+
+// ProxmoxTemplateRef returns a ProxmoxNodeClass instanceTemplateRef pointing
+// at the named ProxmoxTemplate.
+func ProxmoxTemplateRef(name string) *v1alpha1.InstanceTemplateClassReference {
+	return &v1alpha1.InstanceTemplateClassReference{
+		Kind: managedTemplateKind,
+		Name: name,
+	}
+}
 
 // ProxmoxNodeClassOptions parameterizes NewProxmoxNodeClass.
 type ProxmoxNodeClassOptions struct {
@@ -257,6 +270,11 @@ type StatefulSetOptions struct {
 	// suite's own ephemeral NodePool is the only thing that can satisfy
 	// them.
 	NodeSelector map[string]string
+
+	// TopologyKey is the pod anti-affinity topology key that keeps the
+	// replicas apart. Defaults to kubernetes.io/hostname (one pod per
+	// node); topology.kubernetes.io/zone puts one pod per zone.
+	TopologyKey string
 }
 
 // NewWorkloadStatefulSet builds a StatefulSet mirroring
@@ -265,6 +283,11 @@ type StatefulSetOptions struct {
 func NewWorkloadStatefulSet(opts StatefulSetOptions) *appsv1.StatefulSet {
 	labels := map[string]string{"app": opts.Name}
 	terminationGrace := int64(3)
+
+	topologyKey := opts.TopologyKey
+	if topologyKey == "" {
+		topologyKey = corev1.LabelHostname
+	}
 
 	return &appsv1.StatefulSet{
 		Name:      opts.Name,
@@ -290,7 +313,7 @@ func NewWorkloadStatefulSet(opts StatefulSetOptions) *appsv1.StatefulSet {
 						PodAntiAffinity: &corev1.PodAntiAffinity{
 							RequiredDuringSchedulingIgnoredDuringExecution: []corev1.PodAffinityTerm{
 								{
-									TopologyKey:   "kubernetes.io/hostname",
+									TopologyKey:   topologyKey,
 									LabelSelector: &metav1.LabelSelector{MatchLabels: labels},
 								},
 							},

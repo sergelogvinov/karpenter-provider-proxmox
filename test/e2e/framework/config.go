@@ -70,6 +70,13 @@ type Config struct {
 	TemplateStorageIDs     []string
 	TemplateBridge         string
 
+	// SharedStorage is a shared (shared 1) Proxmox storage-id, reachable
+	// from two or more zones and supporting the images content type, that
+	// the template-shared scenario keeps its ProxmoxTemplate and boot disks
+	// on. The import storage still comes from TemplateStorageIDs.
+	// Defaults to "rbd".
+	SharedStorage string
+
 	// Namespace is where the lifecycle scenario's workloads are created.
 	Namespace string
 
@@ -112,9 +119,10 @@ func LoadConfig() Config {
 		ProxmoxConfig:          os.Getenv("E2E_PROXMOX_CONFIG"),
 		Region:                 os.Getenv("E2E_REGION"),
 		Timeout:                getEnvDurationDefault("E2E_TIMEOUT", 5*time.Minute),
-		TemplateSourceImageURL: getEnvDefault("E2E_TEMPLATE_IMAGE_URL", "https://cloud-images.ubuntu.com/noble/current/noble-server-cloudimg-amd64.img"),
-		TemplateImageName:      getEnvDefault("E2E_TEMPLATE_IMAGE_NAME", "e2e-ubuntu-amd64.qcow2"),
+		TemplateSourceImageURL: getEnvDefault("E2E_TEMPLATE_IMAGE_URL", "https://factory.talos.dev/image/376567988ad370138ad8b2698212367b8edcb69b5fd68c80be1f2ec7d603b4ba/v1.13.4/nocloud-amd64.qcow2"),
+		TemplateImageName:      getEnvDefault("E2E_TEMPLATE_IMAGE_NAME", "e2e-talos.qcow2"),
 		TemplateBridge:         getEnvDefault("E2E_TEMPLATE_BRIDGE", "vmbr0"),
+		SharedStorage:          getEnvDefault("E2E_TEMPLATE_SHARED_STORAGE", "rbd"),
 		Namespace:              getEnvDefault("E2E_NAMESPACE", "default"),
 		NodeClassName:          getEnvDefault("E2E_NODE_CLASS", "default"),
 		UnmanagedTemplateName:  getEnvDefault("E2E_UNMANAGED_TEMPLATE", "default"),

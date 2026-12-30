@@ -159,6 +159,12 @@ func WaitForProxmoxNodeClassReady(ctx context.Context, cli client.Client, name s
 	return nodeClass, err
 }
 
+// WaitForProxmoxNodeClassGone polls until the named ProxmoxNodeClass no
+// longer exists - i.e. its termination finalizer has let it go.
+func WaitForProxmoxNodeClassGone(ctx context.Context, cli client.Client, name string, timeout time.Duration) error {
+	return waitForGone(ctx, cli, &v1alpha1.ProxmoxNodeClass{}, "proxmoxnodeclass", client.ObjectKey{Name: name}, timeout)
+}
+
 // WaitForProxmoxNodeClassNotReady polls the named ProxmoxNodeClass until
 // its aggregate "Ready" condition reports anything other than True - e.g.
 // after spec.metadataOptions.type is switched to "cdrom" but the

@@ -112,6 +112,20 @@ func (p *ProxmoxClient) ExpectedTemplateZones(region string, storageIDs []string
 	return lo.Intersect(storageImage.Zones, storageTemplate.Zones)
 }
 
+// SharedStorageZones returns the zones of region that can reach storageID,
+// when it is a shared storage supporting the "images" content type, and nil
+// otherwise.
+func (p *ProxmoxClient) SharedStorageZones(region, storageID string) []string {
+	info := p.CloudCapacity.GetStorage(region, storageID, func(info *cloudcapacity.NodeStorageCapacityInfo) bool {
+		return info.Shared && slices.Contains(info.Capabilities, "images")
+	})
+	if info == nil {
+		return nil
+	}
+
+	return info.Zones
+}
+
 // TemplateConfig reads the current config of the Proxmox VM template at
 // placement straight from the Proxmox API, bypassing the controller's
 // template cache.
