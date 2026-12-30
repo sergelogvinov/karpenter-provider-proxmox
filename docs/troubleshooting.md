@@ -152,6 +152,21 @@ NAME            TYPE           CAPACITY    ZONE    NODE            READY   AGE  
 default-w6nxl   m1.1VCPU-8GB   on-demand   rnd-2   default-w6nxl   True    36m   1005-11881035043233139611   proxmox://region-1/20000   default    default
 ```
 
+## Pods stay Pending with a zone requirement
+
+Karpenter zones are Proxmox VE node names, and Karpenter compares requirement values case-sensitively.
+If a NodePool or a pod asks for `topology.kubernetes.io/zone` with a different case than the Proxmox node name
+(for example `sw-hca-01` while the Proxmox node is `SW-HCA-01`), no instance type is offered in that zone and the pods stay Pending.
+
+Check the exact zone names Karpenter knows about:
+
+```shell
+kubectl get ProxmoxNodeClass -owide
+```
+
+and use the same spelling in `nodeSelector`, `nodeAffinity`, `topologySpreadConstraints` and NodePool requirements.
+The `topology.kubernetes.io/zone` label on nodes created by Karpenter always has the Proxmox spelling.
+
 # References
 
 * [Kubernetes distribution examples](/examples/README.md)

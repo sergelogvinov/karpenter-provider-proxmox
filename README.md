@@ -140,8 +140,8 @@ The requirements labels (key) can be:
 
 - `kubernetes.io/arch`: The CPU architecture of the node, e.g. [`amd64`, `arm64`].
 - `kubernetes.io/os`: The operating system of the node, e.g. [`linux`, `windows`].
-- `topology.kubernetes.io/zone`: The zone where the node is located, e.g. [`us-west-1a`, `us-east-1b`].
-- `topology.kubernetes.io/region`: The region where the node is located, e.g. [`us-west-1`, `us-east-1`].
+- `topology.kubernetes.io/zone`: The zone where the node is located: the Proxmox VE node name, e.g. [`pve-1`, `pve-2`]. Values are case-sensitive and must match the Proxmox node name exactly (`SW-HCA-01`, not `sw-hca-01`).
+- `topology.kubernetes.io/region`: The region where the node is located: the Proxmox cluster name from the cloud config, e.g. [`region-1`, `region-2`].
 - `node.kubernetes.io/instance-type`: The instance type of the node, e.g. [`t1.2VCPU-6GB`, `m1.2VCPU-16GB`].
 
 Karpenter specific labels:
