@@ -181,3 +181,34 @@ func TestListWithoutPlacements(t *testing.T) {
 		}
 	}
 }
+
+// TestListOfferingsCompatibleOnlyInPlacedZones checks that an offering is Compatible only in a zone where the
+// NodeClass has a template placement, with or without root, and that a List without a NodeClass keeps every
+// offering Compatible.
+func TestListOfferingsCompatibleOnlyInPlacedZones(t *testing.T) {
+	t.Parallel()
+
+	for _, root := range []bool{false, true} {
+		f, nodeClass := templateCheckFixture(t, root, &v1alpha1.VMTemplateInfo{})
+		nodeClass.SetTemplatePlacements([]v1alpha1.TemplatePlacement{{Region: region, Zone: plainZone, TemplateID: 101}})
+
+		list, err := f.p.List(context.Background(), nodeClass)
+		require.NoError(t, err)
+
+		for _, it := range list {
+			for _, o := range it.Offerings {
+				zone := o.Requirements.Get(corev1.LabelTopologyZone).Any()
+				require.Equal(t, zone == plainZone, o.Compatible, "root=%t %s in %s", root, it.Name, zone)
+			}
+		}
+
+		list, err = f.p.List(context.Background(), nil)
+		require.NoError(t, err)
+
+		for _, it := range list {
+			for _, o := range it.Offerings {
+				require.True(t, o.Compatible, "%s without a NodeClass", it.Name)
+			}
+		}
+	}
+}

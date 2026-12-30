@@ -111,7 +111,8 @@ func NewDefaultProvider(ctx context.Context, cloudCapacityProvider cloudcapacity
 }
 
 // List is every instance type with the offerings nodeClass can launch: without root, the offerings in a zone
-// where nodeClass's template cannot launch the instance type are dropped (templatecheck).
+// where nodeClass's template cannot launch the instance type are dropped (templatecheck), and an offering in a zone
+// without a template placement is not Compatible.
 // A nodeClass without template placements has no offerings; a nil nodeClass keeps every offering.
 func (p *DefaultProvider) List(ctx context.Context, nodeClass *v1alpha1.ProxmoxNodeClass) ([]*cloudprovider.InstanceType, error) {
 	instanceTypes := p.ListWithFilter(ctx, func(_ *cloudprovider.InstanceType) bool {
@@ -132,6 +133,17 @@ func (p *DefaultProvider) List(ctx context.Context, nodeClass *v1alpha1.ProxmoxN
 		return instanceTypes, nil
 	}
 
+	// nodeClass launches only in the zones of its template placements.
+	placed := lo.Map(nodeClass.TemplatePlacements(""), func(p v1alpha1.TemplatePlacement, _ int) templatecheck.ZoneID {
+		return templatecheck.ZoneID{Region: p.Region, Zone: p.Zone}
+	})
+
+	for _, it := range instanceTypes {
+		for _, o := range it.Offerings {
+			o.Compatible = slices.Contains(placed, offeringZone(o))
+		}
+	}
+
 	checked := templatecheck.ForNodeClass(ctx, p.readers.Cached, nodeClass, p.cloudCapacityProvider)
 	if len(checked.Drops()) == 0 {
 		return instanceTypes, nil
@@ -141,15 +153,20 @@ func (p *DefaultProvider) List(ctx context.Context, nodeClass *v1alpha1.ProxmoxN
 		profile := p.Profile(it.Name)
 
 		it.Offerings = lo.Filter(it.Offerings, func(o *cloudprovider.Offering, _ int) bool {
-			return checked.Offers(templatecheck.ZoneID{
-				Region: o.Requirements.Get(corev1.LabelTopologyRegion).Any(),
-				Zone:   o.Requirements.Get(corev1.LabelTopologyZone).Any(),
-			}, profile)
+			return checked.Offers(offeringZone(o), profile)
 		})
 		it.Requirements = computeRequirements(it, p.cloudCapacityProvider.Regions())
 	}
 
 	return instanceTypes, nil
+}
+
+// offeringZone is the zone of offering o.
+func offeringZone(o *cloudprovider.Offering) templatecheck.ZoneID {
+	return templatecheck.ZoneID{
+		Region: o.Requirements.Get(corev1.LabelTopologyRegion).Any(),
+		Zone:   o.Requirements.Get(corev1.LabelTopologyZone).Any(),
+	}
 }
 
 func (p *DefaultProvider) ListWithFilter(ctx context.Context, filter func(*cloudprovider.InstanceType) bool) []*cloudprovider.InstanceType {
@@ -449,6 +466,8 @@ func zoneOffering(it *InstanceTypeStatic, region, zone, ct string) *cloudprovide
 
 	return &cloudprovider.Offering{
 		Price: priceOf(it) * capacityTypePriceFactor[ct],
+		// Compatible until List narrows it to the zones of the NodeClass's template placements.
+		Compatible: true,
 		Requirements: scheduling.NewRequirements(
 			scheduling.NewRequirement(corev1.LabelInstanceTypeStable, corev1.NodeSelectorOpIn, it.Name),
 			scheduling.NewRequirement(corev1.LabelTopologyRegion, corev1.NodeSelectorOpIn, region),

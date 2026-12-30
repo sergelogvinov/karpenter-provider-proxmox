@@ -46,6 +46,9 @@ updates:
       karpenter:
         patterns:
           - "sigs.k8s.io/*"
+      otel:
+        patterns:
+          - "go.opentelemetry.io/*"
 
   - package-ecosystem: "docker"
     directory: "/"

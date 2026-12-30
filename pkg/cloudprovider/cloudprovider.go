@@ -278,10 +278,10 @@ func (c CloudProvider) GetInstanceTypes(ctx context.Context, nodePool *karpv1.No
 	return instanceTypes, nil
 }
 
-// IsDrifted returns whether a NodeClaim has drifted from the provisioning requirements
-// it is tied to.
-func (c CloudProvider) IsDrifted(ctx context.Context, nodeClaim *karpv1.NodeClaim) (cloudprovider.DriftReason, error) {
-	log := c.log.WithName("IsDrifted()")
+// GetDriftStatus returns whether a NodeClaim has drifted from the provisioning requirements
+// it is tied to, and how to resolve it.
+func (c CloudProvider) GetDriftStatus(ctx context.Context, nodeClaim *karpv1.NodeClaim) (cloudprovider.DriftStatus, error) {
+	log := c.log.WithName("GetDriftStatus()")
 
 	nodeClass, err := c.resolveNodeClassFromNodeClaim(ctx, nodeClaim)
 	if err != nil {
@@ -291,10 +291,23 @@ func (c CloudProvider) IsDrifted(ctx context.Context, nodeClaim *karpv1.NodeClai
 			log.Error(err, "Failed to resolve nodeClass for nodeClaim", "nodeClaim", nodeClaim.Name)
 		}
 
-		return "", client.IgnoreNotFound(err)
+		if err = client.IgnoreNotFound(err); err != nil {
+			return cloudprovider.DriftStatus{}, err
+		}
+
+		return cloudprovider.NotDrifted, nil
 	}
 
-	return c.isNodeClassDrifted(ctx, nodeClaim, nodeClass)
+	reason, err := c.isNodeClassDrifted(ctx, nodeClaim, nodeClass)
+	if err != nil {
+		return cloudprovider.DriftStatus{}, err
+	}
+
+	if reason == "" {
+		return cloudprovider.NotDrifted, nil
+	}
+
+	return cloudprovider.DriftStatus{Action: cloudprovider.ReplaceNode, Reason: reason}, nil
 }
 
 // RepairPolicies is for CloudProviders to define a set Unhealthy condition for Karpenter
@@ -319,7 +332,7 @@ func (c CloudProvider) RepairPolicies() []cloudprovider.RepairPolicy {
 }
 
 // Reboot restarts the instance backing the NodeClaim in place without terminating it.
-func (c CloudProvider) Reboot(_ context.Context, _ *karpv1.NodeClaim, _ string) error {
+func (c CloudProvider) Reboot(_ context.Context, _ *karpv1.NodeClaim, _ string, _ karpv1.DisruptionReason) error {
 	return cloudprovider.NewNodeRebootNotImplementedError()
 }
 
