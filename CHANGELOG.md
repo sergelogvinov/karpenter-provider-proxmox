@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.18.0](https://github.com/sergelogvinov/karpenter-provider-proxmox/compare/v0.17.1...v0.18.0) (2026-12-31)
+
+
+### Features
+
+* reboot nodes in place ([d4d5c98](https://github.com/sergelogvinov/karpenter-provider-proxmox/commit/d4d5c983dfc1a7ab2ce7f4d64adce0693fbc21fb))
+
+
+### Bug Fixes
+
+* template on shared storage serves every zone ([0e0c8b7](https://github.com/sergelogvinov/karpenter-provider-proxmox/commit/0e0c8b72683024f2935866feb7a6d97c55a74c82)), closes [#355](https://github.com/sergelogvinov/karpenter-provider-proxmox/issues/355)
+
 ## [0.17.1](https://github.com/sergelogvinov/karpenter-provider-proxmox/compare/v0.17.0...v0.17.1) (2026-12-08)
 
 
